@@ -1,6 +1,6 @@
 # T55 — Drag Handles and Pointer Cursors
 
-- **Status** — In Progress — 2026-12-12 revision approved and implemented; manual acceptance and CI pending. Original specification and mockup approved 2026-12-11.
+- **Status** — Done — completed 2026-12-12. Original specification and mockup approved 2026-12-11; 2026-12-12 revision approved and verified manually. Passed macOS CI on task revision `79f6f1f` ([run 48996034662](https://github.com/alearcy/Clef/actions/runs/48996034662)).
 - **Task** — [T55](../../TASKS.md)
 - **Prerequisite** — [T20](T20-regression-harness.md), completed 2026-12-09.
 - **UI proposal** — [T55 Drag Handles and Pointer Cursors](../UI/proposals/T55-drag-handles-and-cursors.md).

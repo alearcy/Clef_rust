@@ -73,4 +73,9 @@
 - Formatting (`cargo fmt --all --check`), Clippy (`cargo clippy --all-targets --locked -- -D warnings`),
   and debug build (`cargo build --locked`) passed.
 - On 2026-12-12 the user verified the updated interactive build manually and approved closing T59.
-  Green macOS CI on the task revision is pending below.
+
+## 2026-12-12 — Closeout and CI
+
+- GitHub Actions macOS CI passed on task revision `79f6f1f` ([run 48996034662](https://github.com/alearcy/Clef/actions/runs/48996034662)):
+  `macOS arm64 / checks` succeeded in 4m2s and `macOS arm64 / fixtures` succeeded in 6m15s.
+- Task marked Done in `docs/specs/T59-editing-toolbar.md` and removed from `TASKS.md`.

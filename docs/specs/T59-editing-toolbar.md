@@ -1,6 +1,6 @@
 # T59 — Editing Toolbar
 
-**Status:** In progress. Layout and tool behavior approved 2026-12-11.
+**Status:** Done — completed 2026-12-12. Layout and tool behavior approved 2026-12-11; 2026-12-12 footer view switcher and Draw revision approved and verified manually. Passed macOS CI on task revision `79f6f1f` ([run 48996034662](https://github.com/alearcy/Clef/actions/runs/48996034662)).
 **Opened:** 2026-12-11.
 **Task:** [Open work](../../TASKS.md).
 **Evidence:** [Implementation and verification](../evidence/T59-editing-toolbar.md).
@@ -152,7 +152,8 @@ mute, solo and bus routing behavior.
 
 ## Revision — Unified footer view switcher & Draw workflow (2026-12-12)
 
-Approved and implemented 2026-12-12; manual acceptance and CI pending. See the
+Approved, implemented, and manually accepted 2026-12-12. Passed macOS CI on `79f6f1f`
+([run 48996034662](https://github.com/alearcy/Clef/actions/runs/48996034662)). See the
 [revision mockup](../UI/proposals/T59-footer-and-draw-revision.png).
 
 ### Decisions recorded on 2026-12-12
