@@ -120,6 +120,25 @@ impl PianoRoll {
         self.edit(view, lane, "Draw CC Automation Curve", changes)
     }
 
+    pub(super) fn draw_length(&self, timeline: &Timeline, tick: u64) -> u64 {
+        self.draw_duration.filter(|&d| d > 0).unwrap_or_else(|| {
+            if self.snap == Snap::Off {
+                QUARTER / 4
+            } else {
+                self.snap.step(timeline, tick).max(1)
+            }
+        })
+    }
+
+    pub(super) fn draw_start_tick(snap: Snap, timeline: &Timeline, raw_tick: u64) -> u64 {
+        if snap == Snap::Off {
+            return raw_tick;
+        }
+        let (origin, _) = timeline.section_at(raw_tick);
+        let step = snap.step(timeline, raw_tick).max(1);
+        origin + ((raw_tick - origin) / step) * step
+    }
+
     pub(super) fn tool_notes(
         &mut self,
         ui: &Ui,
@@ -134,9 +153,6 @@ impl PianoRoll {
             return None;
         }
         let visible = grid.grid.intersect(ui.clip_rect());
-        if pointer.hovered() {
-            ui.ctx().set_cursor_icon(self.edit_tool.cursor());
-        }
         let (pos, pressed, released, down, bypass) = ui.input(|input| {
             (
                 input.pointer.interact_pos(),
@@ -146,34 +162,77 @@ impl PianoRoll {
                 input.modifiers.alt,
             )
         });
+        if self.tool_stroke.is_none() && pointer.hovered() {
+            self.edit_tool.apply_cursor(ui, pointer.hover_pos());
+        }
+        let [_, source_end] = lane.clip.roll_source_bounds();
+        if self.edit_tool == EditTool::Draw
+            && self.tool_stroke.is_none()
+            && let Some(hover) = pointer.hover_pos().filter(|pos| visible.contains(*pos))
+        {
+            let effective_snap = if bypass { Snap::Off } else { self.snap };
+            let start = Self::draw_start_tick(
+                effective_snap,
+                lane.timeline,
+                lane.time.tick_at(hover.x - grid.grid.left()),
+            );
+            let duration = self.draw_length(lane.timeline, start);
+            let key = grid.key(hover.y);
+            if let Some(source_start) = lane.clip.roll_source_tick(start) {
+                let end = (source_start + duration).min(source_end);
+                if end > source_start {
+                    Self::tool_note_ghost(
+                        ui,
+                        grid,
+                        lane.colour,
+                        grid.note(start, start + end - source_start, key),
+                    );
+                }
+            }
+        }
         if let Some(pos) = pos.filter(|&pos| pressed && visible.contains(pos)) {
             let snap = if bypass { Snap::Off } else { self.snap };
             self.tool_stroke = Some(Stroke::new(lane.clip.id(), pos, snap));
             pointer.request_focus();
         }
+        let tool = self.edit_tool;
+        let snap_setting = self.snap;
+        let draw_duration = self.draw_duration;
         let stroke = self.tool_stroke.as_mut()?;
         if stroke.owner != lane.clip.id() || !down && !released {
             self.tool_stroke = None;
             return None;
         }
         let pos = pos.unwrap_or(stroke.last);
-        let tool = self.edit_tool;
+        if !released {
+            tool.apply_cursor(ui, Some(pos));
+        }
         let tick_at = |x: f32| lane.time.tick_at(x - grid.grid.left());
-        let first = stroke.snap.nearest(lane.timeline, tick_at(stroke.start.x));
+        let first = Self::draw_start_tick(stroke.snap, lane.timeline, tick_at(stroke.start.x));
         let last = stroke.snap.nearest(lane.timeline, tick_at(pos.x));
-        let length = self.snap.step(lane.timeline, first).max(QUARTER / 8);
+        let dragged = (pos.x - stroke.start.x).abs() >= 4.0;
+        let spray_length = snap_setting.step(lane.timeline, first).max(QUARTER / 8);
+        let draw_length = draw_duration.filter(|&d| d > 0).unwrap_or_else(|| {
+            if snap_setting == Snap::Off {
+                QUARTER / 4
+            } else {
+                snap_setting.step(lane.timeline, first).max(1)
+            }
+        });
         let key = grid.key(stroke.start.y);
         let positions = match tool {
-            EditTool::Draw if first != last => vec![(first.min(last), first.abs_diff(last))],
-            EditTool::Draw => vec![(first, length)],
-            EditTool::Spray => starts(first, last, length)
-                .map(|start| (start, length))
+            EditTool::Draw if dragged && first != last => {
+                vec![(first.min(last), first.abs_diff(last))]
+            }
+            EditTool::Draw => vec![(first, draw_length)],
+            EditTool::Spray => starts(first, last, spray_length)
+                .map(|start| (start, spray_length))
                 .collect(),
             _ => Vec::new(),
         };
         let mut changes = Vec::new();
         let mut inserted = BTreeSet::new();
-        let [_, source_end] = lane.clip.roll_source_bounds();
+        let mut committed_draw_duration = None;
         for (start, duration) in positions {
             let Some(tick) = lane.clip.roll_source_tick(start) else {
                 continue;
@@ -182,6 +241,12 @@ impl PianoRoll {
                 continue;
             }
             let end = (tick + duration).min(source_end);
+            if end <= tick {
+                continue;
+            }
+            if tool == EditTool::Draw {
+                committed_draw_duration = Some(end - tick);
+            }
             if !released {
                 Self::tool_note_preview(ui, grid, grid.note(start, start + end - tick, key));
             }
@@ -221,7 +286,12 @@ impl PianoRoll {
         }
         let stroke = self.tool_stroke.take()?;
         let label = match tool {
-            EditTool::Draw => "Draw Note",
+            EditTool::Draw => {
+                if let Some(duration) = committed_draw_duration {
+                    self.draw_duration = Some(duration);
+                }
+                "Draw Note"
+            }
             EditTool::Spray => "Spray Notes",
             EditTool::Eraser => {
                 changes.extend(stroke.touched.into_iter().map(EventChange::Remove));
@@ -285,6 +355,26 @@ impl PianoRoll {
                 primary: false,
                 active: true,
                 preview: true,
+                ghost: false,
+                hovered: false,
+                edge: None,
+            },
+        );
+    }
+
+    fn tool_note_ghost(ui: &Ui, grid: &draw::PitchGrid<'_>, colour: egui::Color32, area: Rect) {
+        draw::paint_note(
+            ui,
+            grid.grid,
+            area,
+            draw::NoteStyle {
+                colour,
+                selected: false,
+                primary: false,
+                active: true,
+                preview: false,
+                ghost: true,
+                hovered: false,
                 edge: None,
             },
         );

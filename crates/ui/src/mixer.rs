@@ -350,9 +350,6 @@ impl App {
             Command::ShowMixer => {
                 self.cancel_mix_gesture();
                 self.mixer_ui.open = !self.mixer_ui.open;
-                if self.mixer_ui.open {
-                    self.piano_roll_open = false;
-                }
                 self.mixer_ui.effect_picker = None;
             }
             Command::MixerPrevious | Command::MixerNext => {

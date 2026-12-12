@@ -18,11 +18,13 @@ snapshot: snapshots/egui/t59-arrangement-1024.png, snapshots/egui/t59-edit-760.p
 ## Clef T59 shared editing toolbar
 
 The toolbar stays under the transport when switching between Arrangement and Edit. It combines
-track search and creation, the Arrangement and Edit glyphs, then Pointer, Draw, Spray, Eraser,
-Glue, and the waveform menu glyph. Pointer starts active. The active tool uses the tool-button
-accent, and each glyph exposes a tooltip and accessible name. The waveform popup lists Sine,
-Square, Triangle, Saw Up, and Saw Down. It opens Volume and Pan lanes beneath selected
-source tracks in Arrangement and targets MIDI CC lanes in Edit.
+track search and creation (`+`) with the six editing tools: Pointer, Draw, Spray, Eraser, Glue,
+and the waveform menu glyph. The global view switcher (`Arrangement`, `Edit`, and `Mixer`) lives
+centered in the footer status row (`[Lanes] [Keys] | [Faders]`), keeping the toolbar dedicated
+to editing tools. Pointer starts active. The active tool uses the tool-button accent, and each
+glyph exposes a tooltip and accessible name. The waveform popup lists Sine, Square, Triangle, Saw Up,
+and Saw Down. It opens Volume and Pan lanes beneath selected source tracks in Arrangement and
+targets MIDI CC lanes in Edit.
 
 The right-aligned arrangement fits remain visible while space is available. The edit toolbar
 stays visible with the track list at 760 points. The Edit viewport owns its snap, follow, MIDI

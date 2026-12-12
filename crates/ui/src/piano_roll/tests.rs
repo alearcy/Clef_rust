@@ -870,3 +870,368 @@ fn take_view_lists_inactive_events_and_returns_to_the_comp() {
     assert_eq!(events.len(), 1);
     assert!(events[0].active);
 }
+
+#[test]
+fn draw_tool_uses_pencil_cursor_ghost_preview_and_sticky_duration() {
+    let mut view = Snapshot::default();
+    let model = std::sync::Arc::make_mut(&mut view.project.midi);
+    model
+        .record(
+            1,
+            clef_model::midi::Mode::Merge,
+            [0, 3840],
+            vec![vec![Event {
+                tick: 0,
+                order: 0,
+                message: Message::Note {
+                    channel: 0,
+                    key: 60,
+                    velocity: 96,
+                    end: 240,
+                    release: 0,
+                    release_order: 0,
+                },
+            }]],
+            false,
+        )
+        .unwrap();
+    let clip = view.project.midi.clips(1).first().unwrap();
+    let clip_id = clip.id();
+    let mut roll = PianoRoll::default();
+    roll.open(clip_id, clip);
+    roll.set_edit_tool(crate::edit_tools::EditTool::Draw);
+    roll.row = 9.0;
+    roll.v_scroll = 576.0;
+    let context = egui::Context::default();
+    crate::theme::install_fonts(&context);
+    let timeline = &view.project.timeline;
+    let time = timeline::Viewport::with_snap(timeline, 0, 96.0, 480.0, roll.snap);
+    let lane = LaneContext {
+        time: &time,
+        timeline,
+        clip,
+        width: 480.0,
+        playhead: 0,
+        enabled: true,
+        colour: theme::PEACOCK,
+    };
+    let run = |roll: &mut PianoRoll, events, modifiers| {
+        let mut action = None;
+        let mut grid_left = 0.0;
+        let mut row_y = 0.0;
+        let output = context.run_ui(
+            RawInput {
+                events,
+                modifiers,
+                ..Default::default()
+            },
+            |ui| {
+                let origin = ui.next_widget_position();
+                grid_left = origin.x + theme::ROLL_KEYBED;
+                row_y = origin.y + theme::ROLL_LANE_HEIGHT * (1.0 - 12.5 / 16.0);
+                action = roll
+                    .pitch_editor(ui, &lane, &view, theme::ROLL_LANE_HEIGHT, &[])
+                    .0;
+            },
+        );
+        (action, output, grid_left, row_y)
+    };
+    // Initial frame: sticky draw duration starts at active Snap (1/16 = QUARTER/4 = 240 ticks).
+    let (_, _, grid_left, row_y) = run(&mut roll, Vec::new(), Modifiers::NONE);
+    assert_eq!(roll.draw_length(timeline, 0), QUARTER / 4);
+
+    // Hovering in Draw mode hides the OS cursor (paints haloed pencil) and shows a ghost note.
+    let hover_pos = egui::pos2(grid_left + time.x(960) + 2.0, row_y);
+    let (hover_action, hover_out, _, _) = run(
+        &mut roll,
+        vec![InputEvent::PointerMoved(hover_pos)],
+        Modifiers::NONE,
+    );
+    assert!(hover_action.is_none(), "ghost preview does not edit");
+    assert_eq!(
+        hover_out.platform_output.cursor_icon,
+        egui::CursorIcon::None
+    );
+    assert_eq!(
+        PianoRoll::draw_start_tick(roll.snap, timeline, time.tick_at(hover_pos.x - grid_left)),
+        960
+    );
+
+    // Dragging longer (from 960 to 1920 = 960 ticks = 1/4) commits 960 ticks and updates sticky length.
+    let drag_end = egui::pos2(grid_left + time.x(1920), row_y);
+    let _ = run(
+        &mut roll,
+        vec![InputEvent::PointerButton {
+            pos: hover_pos,
+            button: PointerButton::Primary,
+            pressed: true,
+            modifiers: Modifiers::NONE,
+        }],
+        Modifiers::NONE,
+    );
+    let _ = run(
+        &mut roll,
+        vec![InputEvent::PointerMoved(drag_end)],
+        Modifiers::NONE,
+    );
+    let (action, _, _, _) = run(
+        &mut roll,
+        vec![InputEvent::PointerButton {
+            pos: drag_end,
+            button: PointerButton::Primary,
+            pressed: false,
+            modifiers: Modifiers::NONE,
+        }],
+        Modifiers::NONE,
+    );
+    let Some(Action::EditClips {
+        edit: ClipEdit::EditEvents { changes, .. },
+        ..
+    }) = action
+    else {
+        panic!("Draw drag did not emit note insert");
+    };
+    assert!(matches!(
+        changes.as_slice(),
+        [EventChange::Insert(Event {
+            tick: 960,
+            message: Message::Note { end: 1920, .. },
+            ..
+        })]
+    ));
+    assert_eq!(roll.draw_length(timeline, 0), 960);
+
+    // Next click without dragging inherits the 960-tick sticky duration!
+    roll.pending = None;
+    let next_pos = egui::pos2(grid_left + time.x(2160) + 2.0, row_y);
+    let _ = run(
+        &mut roll,
+        vec![InputEvent::PointerMoved(next_pos)],
+        Modifiers::NONE,
+    );
+    let _ = run(
+        &mut roll,
+        vec![InputEvent::PointerButton {
+            pos: next_pos,
+            button: PointerButton::Primary,
+            pressed: true,
+            modifiers: Modifiers::NONE,
+        }],
+        Modifiers::NONE,
+    );
+    let (action, _, _, _) = run(
+        &mut roll,
+        vec![InputEvent::PointerButton {
+            pos: next_pos,
+            button: PointerButton::Primary,
+            pressed: false,
+            modifiers: Modifiers::NONE,
+        }],
+        Modifiers::NONE,
+    );
+    let Some(Action::EditClips {
+        edit: ClipEdit::EditEvents { changes, .. },
+        ..
+    }) = action
+    else {
+        panic!("Draw click did not emit sticky note insert");
+    };
+    assert!(matches!(
+        changes.as_slice(),
+        [EventChange::Insert(Event {
+            tick: 2160,
+            message: Message::Note { end: 3120, .. },
+            ..
+        })]
+    ));
+
+    // Escape cancels an in-progress drag without changing sticky duration.
+    let _ = run(
+        &mut roll,
+        vec![InputEvent::PointerButton {
+            pos: hover_pos,
+            button: PointerButton::Primary,
+            pressed: true,
+            modifiers: Modifiers::NONE,
+        }],
+        Modifiers::NONE,
+    );
+    let _ = run(
+        &mut roll,
+        vec![InputEvent::PointerMoved(egui::pos2(
+            grid_left + time.x(1200),
+            row_y,
+        ))],
+        Modifiers::NONE,
+    );
+    let _ = run(
+        &mut roll,
+        vec![InputEvent::Key {
+            key: Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        }],
+        Modifiers::NONE,
+    );
+    assert_eq!(roll.draw_length(timeline, 0), 960);
+
+    // Dragging shorter (480 ticks = 1/8) updates sticky duration to 480 ticks.
+    let short_end = egui::pos2(grid_left + time.x(1440), row_y);
+    let _ = run(
+        &mut roll,
+        vec![InputEvent::PointerButton {
+            pos: hover_pos,
+            button: PointerButton::Primary,
+            pressed: true,
+            modifiers: Modifiers::NONE,
+        }],
+        Modifiers::NONE,
+    );
+    let _ = run(
+        &mut roll,
+        vec![InputEvent::PointerMoved(short_end)],
+        Modifiers::NONE,
+    );
+    let _ = run(
+        &mut roll,
+        vec![InputEvent::PointerButton {
+            pos: short_end,
+            button: PointerButton::Primary,
+            pressed: false,
+            modifiers: Modifiers::NONE,
+        }],
+        Modifiers::NONE,
+    );
+    assert_eq!(roll.draw_length(timeline, 0), 480);
+
+    // Changing Snap resets sticky duration back to the new Snap grid step.
+    roll.snap = Snap::Beat;
+    roll.draw_duration = None;
+    assert_eq!(roll.draw_length(timeline, 0), QUARTER);
+}
+
+#[test]
+fn pointer_note_resize_updates_draw_sticky_duration() {
+    let mut view = Snapshot::default();
+    let model = std::sync::Arc::make_mut(&mut view.project.midi);
+    model
+        .record(
+            1,
+            clef_model::midi::Mode::Merge,
+            [0, 1920],
+            vec![vec![Event {
+                tick: 0,
+                order: 0,
+                message: Message::Note {
+                    channel: 0,
+                    key: 60,
+                    velocity: 96,
+                    end: 480,
+                    release: 0,
+                    release_order: 0,
+                },
+            }]],
+            false,
+        )
+        .unwrap();
+    let clip = view.project.midi.clips(1).first().unwrap();
+    let clip_id = clip.id();
+    let mut roll = PianoRoll::default();
+    roll.open(clip_id, clip);
+    roll.row = 9.0;
+    roll.v_scroll = 576.0;
+    let context = egui::Context::default();
+    crate::theme::install_fonts(&context);
+    let timeline = &view.project.timeline;
+    let time = timeline::Viewport::with_snap(timeline, 0, 96.0, 480.0, Snap::Sixteenth);
+    let lane = LaneContext {
+        time: &time,
+        timeline,
+        clip,
+        width: 480.0,
+        playhead: 0,
+        enabled: true,
+        colour: theme::PEACOCK,
+    };
+    let run = |roll: &mut PianoRoll, events| {
+        let mut action = None;
+        let mut grid_left = 0.0;
+        let mut row_y = 0.0;
+        let _ = context.run_ui(
+            RawInput {
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                let origin = ui.next_widget_position();
+                grid_left = origin.x + theme::ROLL_KEYBED;
+                row_y = origin.y + theme::ROLL_LANE_HEIGHT * (1.0 - 12.5 / 16.0);
+                action = roll
+                    .pitch_editor(ui, &lane, &view, theme::ROLL_LANE_HEIGHT, &[])
+                    .0;
+            },
+        );
+        (action, grid_left, row_y)
+    };
+    let (_, grid_left, row_y) = run(&mut roll, Vec::new());
+    let edge = egui::pos2(grid_left + time.x(480) - 2.0, row_y);
+    let target = egui::pos2(grid_left + time.x(720) - 2.0, row_y);
+    let _ = run(&mut roll, vec![InputEvent::PointerMoved(edge)]);
+    let _ = run(
+        &mut roll,
+        vec![InputEvent::PointerButton {
+            pos: edge,
+            button: PointerButton::Primary,
+            pressed: true,
+            modifiers: Modifiers::NONE,
+        }],
+    );
+    let _ = run(&mut roll, vec![InputEvent::PointerMoved(target)]);
+    let (action, _, _) = run(
+        &mut roll,
+        vec![InputEvent::PointerButton {
+            pos: target,
+            button: PointerButton::Primary,
+            pressed: false,
+            modifiers: Modifiers::NONE,
+        }],
+    );
+    assert!(action.is_some());
+    assert_eq!(roll.draw_length(timeline, 0), 720);
+}
+
+#[test]
+fn hovering_an_unselected_note_body_shows_resting_grips() {
+    let context = egui::Context::default();
+    crate::theme::install_fonts(&context);
+    let grid = Rect::from_min_size(Pos2::ZERO, egui::vec2(200.0, 40.0));
+    let area = Rect::from_min_size(egui::pos2(20.0, 10.0), egui::vec2(80.0, 18.0));
+    let paint = |hovered: bool| {
+        let out = context.run_ui(RawInput::default(), |ui| {
+            draw::paint_note(
+                ui,
+                grid,
+                area,
+                draw::NoteStyle {
+                    colour: theme::PEACOCK,
+                    selected: false,
+                    active: true,
+                    primary: false,
+                    preview: false,
+                    ghost: false,
+                    hovered,
+                    edge: None,
+                },
+            );
+        });
+        out.shapes.len()
+    };
+    let rest_shapes = paint(false);
+    let hover_shapes = paint(true);
+    assert!(
+        hover_shapes > rest_shapes,
+        "hovering an unselected note body must paint its resting grips ({hover_shapes} vs {rest_shapes})"
+    );
+}

@@ -38,11 +38,13 @@ impl App {
             }
         }
         match command {
-            // The arrangement stays usable beside a docked half-height mixer (T41 S1).
+            // The arrangement stays usable beside a docked half-height mixer (T41 S1) or when
+            // the editor itself is detached.
             command if command.is_clip() => {
-                (self.panel.detached
-                    || !(self.piano_roll_open || self.mixer_ui.open && self.panel.full))
-                    && self.clip_command_enabled(command)
+                let editor_docked =
+                    self.piano_roll_open && (!self.panel.detached || self.mixer_ui.open);
+                let mixer_full = self.mixer_ui.open && self.panel.full && !self.panel.detached;
+                !editor_docked && !mixer_full && self.clip_command_enabled(command)
             }
             ShowMixer | MixerPrevious | MixerNext | MixerMute | MixerSolo | ResetMixerClip => {
                 self.mixer_command_available(command)
@@ -215,7 +217,10 @@ impl App {
             Redo => self.seek_history(self.view.edit_history.cursor + 1),
             EditHistory => self.history_window.open = true,
             ShowMixer | MixerPrevious | MixerNext | MixerMute | MixerSolo | ResetMixerClip => {
-                self.dispatch_mixer(command)
+                self.dispatch_mixer(command);
+                if command == ShowMixer {
+                    ctx.request_repaint();
+                }
             }
             InsertAdd | InsertAfter | InsertReplace | InsertOpen | InsertBypass | InsertMoveUp
             | InsertMoveDown | InsertRemove => self.dispatch_insert(command, ctx),
@@ -239,13 +244,17 @@ impl App {
             }
             Commands => self.commands_open = true,
             TrackDiagnostics => self.diagnostics_open = !self.diagnostics_open,
-            ShowEditor => self.toggle_editor(),
+            ShowEditor => {
+                self.toggle_editor();
+                ctx.request_repaint();
+            }
             ShowArrangement => {
                 self.piano_roll_open = false;
                 self.arrangement_ui.open_roll = None;
-                if self.mixer_ui.open {
-                    self.dispatch_mixer(ShowMixer);
+                if self.mixer_ui.open && self.panel.full {
+                    self.panel.full = false;
                 }
+                ctx.request_repaint();
             }
             ToolPointer | ToolDraw | ToolSpray | ToolEraser | ToolGlue => {
                 if let Some((_, _, tool)) = crate::edit_tools::EditTool::BUTTONS
@@ -253,6 +262,7 @@ impl App {
                     .find(|&(key, _, _)| key == command)
                 {
                     self.edit_tool = tool;
+                    ctx.request_repaint();
                 }
             }
             CurveSine | CurveSquare | CurveTriangle | CurveSawUp | CurveSawDown => {

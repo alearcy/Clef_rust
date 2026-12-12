@@ -448,7 +448,7 @@ impl App {
     /// search and the create-tracks glyph; at the right end: the fit toggles.
     pub fn tool_row(&mut self, ui: &mut egui::Ui, width: f32) -> Option<Command> {
         let mut chosen = None;
-        let edit_width = 8.0 * crate::theme::metric::TOOL_TARGET;
+        let edit_width = 6.0 * crate::theme::metric::TOOL_TARGET;
         let header = header_width(width, self.arrangement_ui.track_column)
             .min((width - edit_width - 12.0).max(crate::theme::metric::MINIMUM_HEADER_WIDTH));
         let mut search = std::mem::take(&mut self.arrangement_ui.track_search);
@@ -463,117 +463,105 @@ impl App {
             left.min,
             egui::pos2(left.right() - create - 6.0, left.bottom()),
         );
+        let create_rect =
+            egui::Rect::from_min_max(egui::pos2(search_rect.right() + 6.0, left.top()), left.max);
+        let show_fits = !self.piano_roll_open && row.width() - header >= edit_width + 78.0;
+        let fits_width = 2.0 * crate::theme::metric::TOOL_TARGET + 6.0;
+        let edit_right = if show_fits {
+            (row.right() - fits_width - 6.0).max(left.right() + 6.0)
+        } else {
+            row.right()
+        };
+        let edit_rect = egui::Rect::from_min_max(
+            egui::pos2(left.right() + 6.0, row.top()),
+            egui::pos2(edit_right, row.bottom()),
+        );
+        let fits_rect =
+            egui::Rect::from_min_max(egui::pos2(row.right() - fits_width, row.top()), row.max);
         let mut tools = ui.new_child(
             egui::UiBuilder::new()
                 .id_salt("arrangement-tools")
                 .max_rect(row)
                 .layout(layout),
         );
-        tools.scope_builder(
-            egui::UiBuilder::new().max_rect(search_rect).layout(layout),
-            |ui| {
-                SearchField::new(&mut search, "Find tracks")
-                    .width(search_rect.width().max(48.0))
-                    .show(ui);
-            },
-        );
-        tools.scope_builder(
-            egui::UiBuilder::new()
-                .max_rect(egui::Rect::from_min_max(
-                    egui::pos2(search_rect.right() + 6.0, left.top()),
-                    left.max,
-                ))
-                .layout(layout),
-            |ui| {
-                let name = self.keymap.tooltip(ui.ctx(), Command::NewTracks);
-                if crate::primitives::tool_button::create_button(
-                    ui,
-                    &name,
-                    self.command_available(Command::NewTracks, false),
-                )
-                .clicked()
-                    && self.enabled(Command::NewTracks)
-                {
-                    chosen = Some(Command::NewTracks);
-                }
-            },
-        );
-        tools.scope_builder(
-            egui::UiBuilder::new()
-                .max_rect(egui::Rect::from_min_max(
-                    egui::pos2(left.right() + 6.0, row.top()),
-                    row.max,
-                ))
-                .layout(layout),
-            |ui| {
-                ui.spacing_mut().item_spacing.x = 0.0;
-                for (command, glyph, active) in [
-                    (Command::ShowArrangement, Icon::Lanes, !self.piano_roll_open),
-                    (Command::ShowEditor, Icon::Keys, self.piano_roll_open),
-                ] {
-                    if self.transport_tool(ui, command, glyph, active) && !active {
-                        chosen = Some(command);
-                    }
-                }
-                for (command, glyph, tool) in crate::edit_tools::EditTool::BUTTONS {
-                    if self.transport_tool(ui, command, glyph, self.edit_tool == tool) {
-                        chosen = Some(command);
-                    }
-                }
-                let waveform = self.waveform;
-                let name = format!("Automation Curve: {}", waveform.title());
-                let tool = crate::primitives::tool_button::menu_tool_button(
-                    ui,
-                    waveform.icon(),
-                    &name,
-                    self.view.project_open,
-                    self.edit_tool == crate::edit_tools::EditTool::Curve,
-                    self.keyboard_mode,
-                );
-                use crate::primitives::{menu, menu_button};
-                if let Some(Some(command)) = menu::show(menu::under(&tool), |ui| {
-                    crate::edit_tools::Waveform::CHOICES
-                        .into_iter()
-                        .find(|&(command, shape)| {
-                            menu_button::choice(ui, command.title(), waveform == shape)
-                        })
-                        .map(|(command, _)| command)
-                }) {
+        {
+            let mut search_ui =
+                tools.new_child(egui::UiBuilder::new().max_rect(search_rect).layout(layout));
+            SearchField::new(&mut search, "Find tracks")
+                .width(search_rect.width().max(48.0))
+                .show(&mut search_ui);
+        }
+        {
+            let mut create_ui =
+                tools.new_child(egui::UiBuilder::new().max_rect(create_rect).layout(layout));
+            let name = self.keymap.tooltip(create_ui.ctx(), Command::NewTracks);
+            if crate::primitives::tool_button::create_button(
+                &mut create_ui,
+                &name,
+                self.command_available(Command::NewTracks, false),
+            )
+            .clicked()
+                && self.enabled(Command::NewTracks)
+            {
+                chosen = Some(Command::NewTracks);
+            }
+        }
+        {
+            let mut edit_ui =
+                tools.new_child(egui::UiBuilder::new().max_rect(edit_rect).layout(layout));
+            edit_ui.spacing_mut().item_spacing.x = 0.0;
+            for (command, glyph, tool) in crate::edit_tools::EditTool::BUTTONS {
+                if self.transport_tool(&mut edit_ui, command, glyph, self.edit_tool == tool) {
                     chosen = Some(command);
                 }
-            },
-        );
-        tools.scope_builder(
-            egui::UiBuilder::new()
-                .max_rect(egui::Rect::from_min_max(
-                    egui::pos2(left.right() + 6.0, row.top()),
-                    row.max,
-                ))
-                .layout(egui::Layout::right_to_left(egui::Align::Center)),
-            |ui| {
-                if self.piano_roll_open || row.width() - header < edit_width + 78.0 {
-                    return;
+            }
+            let waveform = self.waveform;
+            let name = format!("Automation Curve: {}", waveform.title());
+            let tool = crate::primitives::tool_button::menu_tool_button(
+                &mut edit_ui,
+                waveform.icon(),
+                &name,
+                self.view.project_open,
+                self.edit_tool == crate::edit_tools::EditTool::Curve,
+                self.keyboard_mode,
+            );
+            use crate::primitives::{menu, menu_button};
+            if let Some(Some(command)) = menu::show(menu::under(&tool), |ui| {
+                crate::edit_tools::Waveform::CHOICES
+                    .into_iter()
+                    .find(|&(command, shape)| {
+                        menu_button::choice(ui, command.title(), waveform == shape)
+                    })
+                    .map(|(command, _)| command)
+            }) {
+                chosen = Some(command);
+            }
+        }
+        if show_fits {
+            let mut fits_ui = tools.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(fits_rect)
+                    .layout(egui::Layout::right_to_left(egui::Align::Center)),
+            );
+            fits_ui.spacing_mut().item_spacing.x = 6.0;
+            // Right to left: Fit Height ends the row, Fit Width before it.
+            for (command, glyph, on) in [
+                (
+                    Command::FitArrangementHeight,
+                    Icon::FitHeight,
+                    self.arrangement_ui.fit_height.active(),
+                ),
+                (
+                    Command::FitArrangementWidth,
+                    Icon::FitWidth,
+                    self.arrangement_ui.fit_width.active(),
+                ),
+            ] {
+                if self.transport_tool(&mut fits_ui, command, glyph, on) {
+                    chosen = Some(command);
                 }
-                ui.spacing_mut().item_spacing.x = 6.0;
-                // Right to left: Fit Height ends the row, Fit Width before it.
-                for (command, glyph, on) in [
-                    (
-                        Command::FitArrangementHeight,
-                        Icon::FitHeight,
-                        self.arrangement_ui.fit_height.active(),
-                    ),
-                    (
-                        Command::FitArrangementWidth,
-                        Icon::FitWidth,
-                        self.arrangement_ui.fit_width.active(),
-                    ),
-                ] {
-                    if self.transport_tool(ui, command, glyph, on) {
-                        chosen = Some(command);
-                    }
-                }
-            },
-        );
+            }
+        }
         self.arrangement_ui.track_search = search;
         chosen
     }
@@ -612,7 +600,7 @@ impl App {
         height: f32,
         width: f32,
     ) -> (Option<u64>, Option<TransportAction>, Option<Command>) {
-        let edit = self.piano_roll_open && !self.panel.detached;
+        let edit = self.piano_roll_open && (!self.panel.detached || self.mixer_ui.open);
         let tool = self.edit_tool;
         if edit {
             self.arrangement_ui.cancel_automation();

@@ -51,3 +51,25 @@ the gesture.
   interior moves the range and the remaining exterior draws one.
 
 Standalone take-lane gestures, separators and mixer controls are outside this proposal.
+
+## Revision — Sober tactile note grips (2026-12-12)
+
+Approved 2026-12-12 (`T55-drag-handles-and-cursors.png`). During manual testing, the 2-point `text` line on only the primary
+note proved too faint against the `CAP_LIGHT` selection border and light track hues (such as Ochre),
+while an opaque dark box around the grip creates too much contrast.
+
+- **Sober tactile end-cap grips:** Replace the bare 2-point line on Piano Roll notes with a quiet,
+  understated end-cap inside each eligible edge:
+  - **Selected notes at rest (`width >= HANDLE_MIN_NOTE`, 9 pt):** a delicate inner end-zone tint
+    (`theme::shade(45)`, ~4.5 pt inside the edge, inset clear of the 1.5-point `CAP_LIGHT`
+    selection outline) paired with a slim centered vertical tick (`1.5 pt` wide, ~55% of note
+    height, `CAP_LIGHT` at ~85% alpha, with a subtle 1-pt `theme::shade(75)` inner edge shadow)
+    so it reads cleanly on bright hues like Ochre without looking bulky or loud.
+  - **Hovered or active resize edge (any note, selected or unselected):** a soft `ACCENT` edge
+    wash (`ACCENT` at ~28% alpha over the 5-pt edge zone) paired with a crisp `2 pt` `ACCENT`
+    centered vertical tick and the horizontal resize cursor.
+- **Selected & hover visibility:** Paint resting grips on **all selected notes** whose visible width
+  is at least `HANDLE_MIN_NOTE` (9 pt). On hover or active resize, paint the emphasized `ACCENT`
+  grip on **any note** (selected or unselected). Notes narrower than 9 pt remain move-only.
+- **Hit targets unchanged:** Keep `HANDLE_TARGET = 5` pt per edge, capped at one-third of the note's
+  visible width.

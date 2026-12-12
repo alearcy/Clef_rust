@@ -369,6 +369,8 @@ pub struct NoteStyle {
     pub active: bool,
     pub primary: bool,
     pub preview: bool,
+    pub ghost: bool,
+    pub hovered: bool,
     pub(crate) edge: Option<super::timeline::HorizontalEdge>,
 }
 
@@ -379,12 +381,24 @@ pub fn paint_note(ui: &Ui, grid: Rect, area: Rect, style: NoteStyle) {
         active,
         primary,
         preview,
+        ghost,
+        hovered,
         edge,
     } = style;
     if !area.intersects(grid) {
         return;
     }
     let painter = ui.painter_at(grid);
+    if ghost {
+        painter.rect_filled(area, theme::ROLL_RADIUS, colour.gamma_multiply(0.30));
+        painter.rect_stroke(
+            area,
+            theme::ROLL_RADIUS,
+            Stroke::new(1.0_f32, colour.gamma_multiply(0.82)),
+            egui::StrokeKind::Inside,
+        );
+        return;
+    }
     let fill = if preview {
         theme::ACCENT.gamma_multiply(0.54)
     } else if active {
@@ -402,24 +416,79 @@ pub fn paint_note(ui: &Ui, grid: Rect, area: Rect, style: NoteStyle) {
         );
     }
     let visible = grid.intersect(ui.clip_rect());
-    for (side, inset) in [
-        (super::timeline::HorizontalEdge::Left, theme::ROLL_HANDLE),
-        (super::timeline::HorizontalEdge::Right, -theme::ROLL_HANDLE),
+    let clipped = area.intersect(visible);
+    if !clipped.is_positive() {
+        return;
+    }
+    let note_painter = ui.painter_at(clipped);
+    let border_inset = if selected || preview {
+        theme::ROLL_SELECTION
+    } else {
+        0.0
+    };
+    let zone_w = theme::roll::HANDLE_TARGET.min(area.width() * 0.28);
+    let zy0 = (area.top() + border_inset).min(area.center().y);
+    let zy1 = (area.bottom() - border_inset).max(area.center().y);
+    for side in [
+        super::timeline::HorizontalEdge::Left,
+        super::timeline::HorizontalEdge::Right,
     ] {
         let x = side.x(area);
-        let active = edge == Some(side);
+        let active_edge = edge == Some(side);
         if visible.x_range().contains(x)
-            && (active
-                || primary && area.intersect(visible).width() >= theme::roll::HANDLE_MIN_NOTE)
+            && (active_edge
+                || (selected || primary || hovered)
+                    && clipped.width() >= theme::roll::HANDLE_MIN_NOTE)
         {
-            let width = theme::roll::HANDLE_STROKE + if active { 1.0 } else { 0.0 };
-            let colour = if active { theme::ACCENT } else { theme::TEXT };
-            let inset = inset.clamp(-area.width() / 2.0, area.width() / 2.0);
-            ui.painter_at(area.intersect(visible)).vline(
-                x + inset,
-                area.y_range(),
-                Stroke::new(width, colour),
-            );
+            let (zx0, zx1) = match side {
+                super::timeline::HorizontalEdge::Left => {
+                    let left = area.left() + border_inset;
+                    (left, left + zone_w)
+                }
+                super::timeline::HorizontalEdge::Right => {
+                    let right = area.right() - border_inset;
+                    (right - zone_w, right)
+                }
+            };
+            let zone = Rect::from_min_max(egui::pos2(zx0, zy0), egui::pos2(zx1, zy1));
+            let tick_h = (area.height() * if active_edge { 0.62 } else { 0.55 })
+                .clamp(2.0, (zy1 - zy0).max(2.0));
+            let ty0 = area.center().y - tick_h * 0.5;
+            let ty1 = area.center().y + tick_h * 0.5;
+            if active_edge {
+                note_painter.rect_filled(zone, 0.0, theme::ACCENT.gamma_multiply(0.28));
+                let tick_w = 2.0_f32;
+                let tx = match side {
+                    super::timeline::HorizontalEdge::Left => area.left() + 3.0,
+                    super::timeline::HorizontalEdge::Right => area.right() - 3.0 - tick_w,
+                };
+                note_painter.rect_filled(
+                    Rect::from_min_max(egui::pos2(tx, ty0), egui::pos2(tx + tick_w, ty1)),
+                    0.8,
+                    theme::ACCENT,
+                );
+            } else {
+                note_painter.rect_filled(zone, 0.0, theme::shade(45));
+                let tick_w = 1.5_f32;
+                let tx = match side {
+                    super::timeline::HorizontalEdge::Left => area.left() + 3.4,
+                    super::timeline::HorizontalEdge::Right => area.right() - 3.4 - tick_w,
+                };
+                let shadow_x = match side {
+                    super::timeline::HorizontalEdge::Left => tx + tick_w,
+                    super::timeline::HorizontalEdge::Right => tx - 1.0,
+                };
+                note_painter.rect_filled(
+                    Rect::from_min_max(egui::pos2(shadow_x, ty0), egui::pos2(shadow_x + 1.0, ty1)),
+                    0.0,
+                    theme::shade(75),
+                );
+                note_painter.rect_filled(
+                    Rect::from_min_max(egui::pos2(tx, ty0), egui::pos2(tx + tick_w, ty1)),
+                    0.6,
+                    theme::CAP_LIGHT.gamma_multiply(0.85),
+                );
+            }
         }
     }
 }

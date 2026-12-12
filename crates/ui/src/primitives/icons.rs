@@ -361,43 +361,44 @@ impl Icon {
                 line(&[(-0.3, -0.15), (0.0, -0.45), (0.3, -0.15)]);
             }
             Self::Keys => {
-                polygon(
-                    &[(-0.9, -0.7), (0.9, -0.7), (0.9, 0.7), (-0.9, 0.7)],
-                    Color32::TRANSPARENT,
+                // Minimal rounded outer frame with 2 slim black-key ticks and 1 lower divider.
+                painter.rect_stroke(
+                    egui::Rect::from_two_pos(point(-0.85, -0.68), point(0.85, 0.68)),
+                    size * 0.11,
                     stroke,
+                    egui::StrokeKind::Middle,
                 );
-                for x in [-0.45, 0.0, 0.45] {
-                    line(&[(x, 0.05), (x, 0.7)]);
+                let black_stroke = Stroke::new(theme::TOOL_STROKE * 1.35, color);
+                for x in [-0.34, 0.34] {
+                    painter.line_segment([point(x, -0.64), point(x, 0.04)], black_stroke);
                 }
-                for x in [-0.45, 0.0, 0.45] {
-                    painter.rect_filled(
-                        egui::Rect::from_two_pos(point(x - 0.12, -0.7), point(x + 0.12, 0.05)),
-                        0.0,
-                        color,
-                    );
-                }
+                line(&[(0.0, 0.08), (0.0, 0.64)]);
             }
             Self::Faders => {
-                for (x, y) in [(-0.6, 0.25), (0.0, -0.35), (0.6, 0.45)] {
-                    line(&[(x, -0.85), (x, 0.85)]);
-                    painter.rect_filled(
-                        egui::Rect::from_two_pos(point(x - 0.2, y - 0.1), point(x + 0.2, y + 0.1)),
-                        0.0,
-                        color,
-                    );
+                // 3 slim vertical rails broken cleanly around 3 refined horizontal caps.
+                let cap_stroke = Stroke::new(theme::TOOL_STROKE * 1.4, color);
+                let gap = 0.26;
+                for (x, y) in [(-0.62, 0.22), (0.0, -0.28), (0.62, 0.38)] {
+                    if y - gap > -0.82 {
+                        line(&[(x, -0.82), (x, y - gap)]);
+                    }
+                    if y + gap < 0.82 {
+                        line(&[(x, y + gap), (x, 0.82)]);
+                    }
+                    painter.line_segment([point(x - 0.24, y), point(x + 0.24, y)], cap_stroke);
                 }
             }
             Self::Lanes => {
-                for y in [-0.6, 0.0, 0.6] {
-                    painter.rect_stroke(
-                        egui::Rect::from_two_pos(point(-0.85, y - 0.2), point(0.85, y + 0.2)),
-                        size * 0.04,
-                        stroke,
-                        egui::StrokeKind::Middle,
-                    );
-                }
-                for y in [-0.6, 0.0, 0.6] {
-                    line(&[(-0.5, y - 0.2), (-0.5, y + 0.2)]);
+                // 3 clean staggered horizontal timeline bars with rounded ends.
+                let cap_radius = stroke.width * 0.5;
+                for (x0, y, x1) in [
+                    (-0.82, -0.52, 0.25),
+                    (-0.20, 0.00, 0.82),
+                    (-0.65, 0.52, 0.50),
+                ] {
+                    line(&[(x0, y), (x1, y)]);
+                    painter.circle_filled(point(x0, y), cap_radius, color);
+                    painter.circle_filled(point(x1, y), cap_radius, color);
                 }
             }
             Self::Warning => {
@@ -464,5 +465,36 @@ impl Icon {
                 line(&[(0.85, -0.3), (0.3, 0.3)]);
             }
         }
+    }
+}
+
+/// Paints Clef's vector pencil cursor with a dark `BACKGROUND` halo anchored at its tip.
+pub fn paint_pencil_cursor(ui: &egui::Ui, pos: Pos2) {
+    ui.ctx().set_cursor_icon(egui::CursorIcon::None);
+    let painter = ui.ctx().layer_painter(egui::LayerId::new(
+        egui::Order::Tooltip,
+        egui::Id::new("clef-tool-cursor"),
+    ));
+    let size = theme::metric::TOOL_GLYPH + 4.0;
+    let half = size * 0.5;
+    // Icon::Pencil places its tip at normalized (-0.74, 0.74); offset center so tip hits `pos`.
+    let center = pos + vec2(0.74 * half, -0.74 * half);
+    let point = |x: f32, y: f32| center + vec2(x, y) * half;
+    let outline = [
+        point(-0.74, 0.74),
+        point(-0.57, 0.18),
+        point(0.42, -0.81),
+        point(0.81, -0.42),
+        point(-0.18, 0.57),
+        point(-0.74, 0.74),
+    ];
+    let ferrule = [point(0.20, -0.59), point(0.59, -0.20)];
+    for (width, color) in [
+        (theme::TOOL_STROKE + 2.5, theme::BACKGROUND),
+        (theme::TOOL_STROKE, theme::TEXT),
+    ] {
+        let stroke = Stroke::new(width, color);
+        painter.add(Shape::line(outline.to_vec(), stroke));
+        painter.line_segment(ferrule, stroke);
     }
 }

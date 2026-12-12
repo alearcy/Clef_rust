@@ -144,3 +144,19 @@ pub fn create_button(ui: &mut Ui, name: &str, enabled: bool) -> Response {
     }
     response.on_hover_text(name)
 }
+
+/// Width of the footer separator slot returned by [`divider`].
+pub const DIVIDER_WIDTH: f32 = 9.0;
+
+/// A compact 1 × 12 `DIVIDER` separator inside a `CONTROL_HEIGHT` row (e.g. footer view switcher).
+pub fn divider(ui: &mut Ui) {
+    let (rect, _) = ui.allocate_exact_size(
+        vec2(DIVIDER_WIDTH, theme::metric::CONTROL_HEIGHT),
+        egui::Sense::hover(),
+    );
+    ui.painter().vline(
+        rect.center().x,
+        egui::Rangef::point(rect.center().y).expand(6.0),
+        Stroke::new(1.0_f32, theme::DIVIDER),
+    );
+}

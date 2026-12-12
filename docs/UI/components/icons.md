@@ -101,3 +101,12 @@ full height, lit `accent` while full), and three empty-state glyphs drawn at 48 
 `Icon::Link` (two chain links): an audio take lane linked with other tracks in a take group,
 drawn 11 points in `secondary` beside the lane name with the number of linked tracks.
 `Icon::ALL` holds 26 glyphs.
+
+## Clef T59 revision (2026-12-12)
+
+- Minimal linear 1.5-pt redesign of the footer global view glyphs: `Icon::Lanes` (3 staggered
+  horizontal timeline bars with rounded ends), `Icon::Keys` (minimal rounded frame with 2 slim
+  black-key ticks and 1 lower center divider), and `Icon::Faders` (3 slim vertical rails broken
+  cleanly around 3 horizontal slider caps).
+- `primitives::icons::paint_pencil_cursor(ui, pos)` hides the OS pointer (`CursorIcon::None`) and
+  paints `Icon::Pencil` on the overlay layer with a dark `BACKGROUND` halo, anchored at its tip.

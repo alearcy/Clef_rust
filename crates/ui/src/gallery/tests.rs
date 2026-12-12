@@ -479,17 +479,18 @@ fn pointer_hover_and_click_open_the_effect_picker_at_the_visible_gap() {
 fn the_editor_toggle_opens_the_selected_roll_from_the_mixer_and_closes_it_again() {
     let mut app = App::new(egui::Context::default(), PathBuf::new());
     session_fixture(&mut app, "mixer");
+    app.panel.full = true;
     assert!(app.mixer_ui.open);
     assert!(app.command_available(crate::Command::ShowEditor, false));
     app.toggle_editor();
-    assert!(!app.mixer_ui.open, "Editor leaves the mixer");
-    let clip = app
-        .arrangement_ui
-        .open_roll
-        .take()
-        .expect("a roll is requested");
-    assert!(app.arrangement_ui.selected.contains(&clip));
-    app.piano_roll_open = true;
+    assert!(app.mixer_ui.open, "Editor keeps a split docked mixer open");
+    assert!(
+        !app.panel.full,
+        "Editor exits full-height mixer to stay visible"
+    );
+    assert!(app.piano_roll_open, "the roll opens immediately");
+    assert_eq!(app.arrangement_ui.open_roll, None);
+    assert!(!app.arrangement_ui.selected.is_empty());
     app.toggle_editor();
     assert!(!app.piano_roll_open, "a second press closes the roll");
     assert_eq!(app.arrangement_ui.open_roll, None);
@@ -502,8 +503,7 @@ fn edit_keeps_track_navigation_and_the_mixer_still_docks() {
     let mut app = App::new(ctx.clone(), PathBuf::new());
     session_fixture(&mut app, "editor");
     app.view.project.format.second_ruler = Some(clef_model::project::SecondCounter::Time);
-    let clip = app.arrangement_ui.open_roll.take().unwrap();
-    app.arrangement_ui.open_roll = Some(clip);
+    assert!(app.piano_roll_open);
     let labels = |app: &mut App, events: Vec<egui::Event>| {
         let render = |app: &mut App, events| {
             ctx.run_ui(
@@ -569,14 +569,31 @@ fn edit_keeps_track_navigation_and_the_mixer_still_docks() {
     assert_eq!(edit_ruler.y0, arrangement_ruler.y0);
     assert_eq!(edit_ruler.y1, arrangement_ruler.y1);
     assert_eq!(edit_ruler.x0, roll_grid.x0);
+    // Global view switcher controls sit together in the footer status row, below the tool row.
+    let arr_label = app.keymap.tooltip(&ctx, crate::Command::ShowArrangement);
+    let edit_label = app.keymap.tooltip(&ctx, crate::Command::ShowEditor);
+    let mixer_label = app.keymap.tooltip(&ctx, crate::Command::ShowMixer);
+    let footer_arr = bounds(&arrangement, &arr_label);
+    let footer_edit = bounds(&arrangement, &edit_label);
+    let footer_mixer = bounds(&arrangement, &mixer_label);
+    assert_eq!(footer_arr.y0, footer_edit.y0);
+    assert_eq!(footer_edit.y0, footer_mixer.y0);
+    assert!(
+        footer_arr.y0 > roll_grid.y1,
+        "view switcher sits in the footer"
+    );
     for ruler in ["Loop", "Punch"] {
         assert!(docked.iter().any(|(label, _)| label.starts_with(ruler)));
     }
     app.toggle_editor();
     let _ = labels(&mut app, vec![]);
-    // Opening the mixer takes the editor's place (S1).
+    // Opening the mixer docks below the active timeline view (Arrangement or Edit).
     app.dispatch_mixer(crate::Command::ShowMixer);
+    assert!(app.mixer_ui.open && app.piano_roll_open);
+    // Switching back to Arrangement keeps the docked half-height mixer and re-enables clip commands.
+    app.dispatch(crate::Command::ShowArrangement, &ctx);
     assert!(app.mixer_ui.open && !app.piano_roll_open);
+    assert!(app.enabled(crate::Command::SelectAllClips));
     // Full height hides the tool row and the arrangement (S2).
     app.dispatch(crate::Command::TogglePanelFull, &ctx);
     let full = labels(&mut app, vec![]);
@@ -791,6 +808,9 @@ fn widget_id_warnings(all: bool) -> Vec<String> {
     let commands = [
         ShowMixer,
         ShowEditor,
+        ShowArrangement,
+        ToolDraw,
+        ToolPointer,
         ToggleLeftDrawer,
         TogglePanelFull,
         TogglePanelDetach,
@@ -1151,12 +1171,158 @@ fn docked_close(labels: &[(String, egui::accesskit::Rect)]) -> egui::Pos2 {
     let (_, rect) = labels
         .iter()
         .filter(|(label, _)| label == "Close")
-        .max_by(|a, b| a.1.x0.total_cmp(&b.1.x0))
+        .max_by(|a, b| a.1.y0.total_cmp(&b.1.y0).then(a.1.x0.total_cmp(&b.1.x0)))
         .expect("a Close control");
     egui::pos2(
         ((rect.x0 + rect.x1) / 2.0) as f32,
         ((rect.y0 + rect.y1) / 2.0) as f32,
     )
+}
+
+#[test]
+fn pointer_clicks_select_tools_in_edit_and_switch_footer_views() {
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let mut app = App::new(ctx.clone(), PathBuf::new());
+    session_fixture(&mut app, "editor");
+    let frame = |app: &mut App, events: Vec<egui::Event>| {
+        let out = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1280.0, 800.0),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ui| app.main_surface(ui, &ctx),
+        );
+        let tree = out.platform_output.accesskit_update.unwrap();
+        tree.nodes
+            .iter()
+            .filter_map(|(_, node)| {
+                let label = node.label()?.to_owned();
+                Some((label, node.bounds()?))
+            })
+            .collect::<Vec<_>>()
+    };
+    let rect_of = |labels: &[(String, egui::accesskit::Rect)], wanted: &str| {
+        labels
+            .iter()
+            .find(|(label, _)| label == wanted)
+            .unwrap_or_else(|| panic!("missing control {wanted:?}"))
+            .1
+    };
+    let click_rect = |app: &mut App, rect: egui::accesskit::Rect| {
+        let pos = egui::pos2(
+            ((rect.x0 + rect.x1) / 2.0) as f32,
+            ((rect.y0 + rect.y1) / 2.0) as f32,
+        );
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let _ = frame(app, vec![egui::Event::PointerMoved(pos), button(true)]);
+        let _ = frame(app, vec![button(false)]);
+        frame(app, vec![])
+    };
+    let _ = frame(&mut app, vec![]);
+    let labels = frame(&mut app, vec![]);
+    assert!(app.piano_roll_open);
+
+    // 1. Clicking Draw, Spray, Pointer in tool_row while Edit is open must update edit_tool immediately.
+    let draw_label = app.keymap.tooltip(&ctx, crate::Command::ToolDraw);
+    let spray_label = app.keymap.tooltip(&ctx, crate::Command::ToolSpray);
+    let pointer_label = app.keymap.tooltip(&ctx, crate::Command::ToolPointer);
+    let labels = click_rect(&mut app, rect_of(&labels, &draw_label));
+    assert_eq!(
+        app.edit_tool,
+        crate::edit_tools::EditTool::Draw,
+        "Draw click in Edit mode"
+    );
+    let labels = click_rect(&mut app, rect_of(&labels, &spray_label));
+    assert_eq!(
+        app.edit_tool,
+        crate::edit_tools::EditTool::Spray,
+        "Spray click in Edit mode"
+    );
+    let labels = click_rect(&mut app, rect_of(&labels, &pointer_label));
+    assert_eq!(
+        app.edit_tool,
+        crate::edit_tools::EditTool::Pointer,
+        "Pointer click in Edit mode"
+    );
+
+    // 2. Footer view switcher buttons must be strictly ordered left-to-right and non-overlapping.
+    let arr_label = app.keymap.tooltip(&ctx, crate::Command::ShowArrangement);
+    let edit_label = app.keymap.tooltip(&ctx, crate::Command::ShowEditor);
+    let mixer_label = app.keymap.tooltip(&ctx, crate::Command::ShowMixer);
+    let r_arr = rect_of(&labels, &arr_label);
+    let r_edit = rect_of(&labels, &edit_label);
+    let r_mixer = rect_of(&labels, &mixer_label);
+    assert!(
+        r_arr.x1 <= r_edit.x0 + 0.1,
+        "arr {r_arr:?} overlaps edit {r_edit:?}"
+    );
+    assert!(
+        r_edit.x1 <= r_mixer.x0 + 0.1,
+        "edit {r_edit:?} overlaps mixer {r_mixer:?}"
+    );
+
+    // 3. Direct view switching via footer icons without closing the current view first.
+    let labels = click_rect(&mut app, r_arr);
+    assert!(
+        !app.piano_roll_open && !app.mixer_ui.open,
+        "Edit -> Arrangement"
+    );
+
+    let labels = click_rect(&mut app, rect_of(&labels, &edit_label));
+    assert!(
+        app.piano_roll_open && !app.mixer_ui.open,
+        "Arrangement -> Edit"
+    );
+
+    let labels = click_rect(&mut app, rect_of(&labels, &mixer_label));
+    assert!(
+        app.piano_roll_open && app.mixer_ui.open,
+        "Edit -> Edit + Mixer"
+    );
+
+    // Clicking Edit while Edit + split Mixer is open dismisses Mixer to focus Edit.
+    let labels = click_rect(&mut app, rect_of(&labels, &edit_label));
+    assert!(
+        app.piano_roll_open && !app.mixer_ui.open,
+        "Edit + Mixer -> Edit"
+    );
+
+    // Reopen Mixer in Arrangement, then clicking Arrangement dismisses Mixer.
+    let labels = click_rect(&mut app, rect_of(&labels, &arr_label));
+    assert!(!app.piano_roll_open && !app.mixer_ui.open);
+    let labels = click_rect(&mut app, rect_of(&labels, &mixer_label));
+    assert!(!app.piano_roll_open && app.mixer_ui.open);
+    let labels = click_rect(&mut app, rect_of(&labels, &arr_label));
+    assert!(
+        !app.piano_roll_open && !app.mixer_ui.open,
+        "Arrangement + Mixer -> Arrangement"
+    );
+
+    // Edit's Close button must close Edit only, leaving a docked Mixer open.
+    let labels = click_rect(&mut app, rect_of(&labels, &edit_label));
+    let labels = click_rect(&mut app, rect_of(&labels, &mixer_label));
+    assert!(app.piano_roll_open && app.mixer_ui.open);
+    let editor_close = labels
+        .iter()
+        .filter(|(label, _)| label == "Close")
+        .min_by(|a, b| a.1.y0.total_cmp(&b.1.y0))
+        .expect("editor Close control")
+        .1;
+    let _ = click_rect(&mut app, editor_close);
+    assert!(
+        !app.piano_roll_open && app.mixer_ui.open,
+        "Editor Close must keep Mixer open"
+    );
 }
 
 #[test]

@@ -18,22 +18,25 @@ impl App {
                 .map(|clip| clip.id())
         })
     }
-    /// T41: the status-row Editor button and Show Editor command. Opening shows the arrangement
-    /// with the piano roll of the selected clip or track, closing the mixer; a second press
-    /// closes the roll.
+    /// T41/T59: the footer Edit toggle and Show Editor command. Opens the piano roll (or exits
+    /// full-height Mixer so the timeline/editor is visible); pressing again while Edit is visible
+    /// closes the roll back to Arrangement.
     pub(crate) fn toggle_editor(&mut self) {
-        if self.piano_roll_open && !self.mixer_ui.open {
+        if self.mixer_ui.open && self.panel.full {
+            self.panel.full = false;
+            if self.piano_roll_open {
+                return;
+            }
+        } else if self.piano_roll_open {
             self.piano_roll_open = false;
             return;
-        }
-        if self.mixer_ui.open {
-            self.dispatch_mixer(Command::ShowMixer);
         }
         if let Some(clip) = self.editor_clip() {
             if !self.arrangement_ui.selected.contains(&clip) {
                 self.arrangement_ui.selected = std::collections::BTreeSet::from([clip]);
             }
             self.arrangement_ui.open_roll = Some(clip);
+            self.open_requested_roll();
         } else {
             self.piano_roll_open = true;
         }
@@ -311,7 +314,10 @@ impl App {
                 self.select_single_track(id);
             }
             if docked {
-                self.piano_roll.gutter(ui, height);
+                ui.scope_builder(
+                    egui::UiBuilder::new().id(egui::Id::new("clef-lower-panel-gutter")),
+                    |ui| self.piano_roll.gutter(ui, height),
+                );
             }
         }
         if self.arrangement_ui.open_roll.is_some() {
@@ -336,8 +342,8 @@ impl App {
         let Some(id) = self.arrangement_ui.open_roll.take() else {
             return;
         };
-        if self.mixer_ui.open {
-            self.dispatch_mixer(Command::ShowMixer);
+        if self.mixer_ui.open && self.panel.full {
+            self.panel.full = false;
         }
         if let Some((track, clip)) = self.view.project.midi.find_clip(id) {
             self.piano_roll.open(id, clip);
@@ -355,7 +361,7 @@ impl App {
             return self.roll_panel(ui, None);
         }
         let control = self.mixer_ui.open.then(|| self.show_mixer(ui)).flatten();
-        self.panel_command(control)
+        self.mixer_panel_command(control)
     }
 
     pub(crate) fn roll_panel(
@@ -392,10 +398,10 @@ impl App {
             self.send(action);
         }
         let control = self.piano_roll.panel_request.take();
-        self.panel_command(control)
+        self.editor_panel_command(control)
     }
 
-    fn panel_command(
+    fn editor_panel_command(
         &mut self,
         control: Option<primitives::panel_controls::PanelControl>,
     ) -> Option<Command> {
@@ -404,13 +410,21 @@ impl App {
             PanelControl::Detach => Some(Command::TogglePanelDetach),
             PanelControl::Full => Some(Command::TogglePanelFull),
             PanelControl::Close => {
-                if self.mixer_ui.open {
-                    Some(Command::ShowMixer)
-                } else {
-                    self.piano_roll_open = false;
-                    None
-                }
+                self.piano_roll_open = false;
+                None
             }
+        }
+    }
+
+    fn mixer_panel_command(
+        &mut self,
+        control: Option<primitives::panel_controls::PanelControl>,
+    ) -> Option<Command> {
+        use primitives::panel_controls::PanelControl;
+        match control? {
+            PanelControl::Detach => Some(Command::TogglePanelDetach),
+            PanelControl::Full => Some(Command::TogglePanelFull),
+            PanelControl::Close => Some(Command::ShowMixer),
         }
     }
     /// T41 round 3 (S2): a detached lower panel in its own OS window (an egui viewport),
@@ -465,13 +479,15 @@ impl App {
             egui::vec2(width, theme::metric::CONTROL_HEIGHT),
             egui::Sense::hover(),
         );
-        let centre_width = 160.0;
+        let centre_width = 3.0 * theme::TOOL_TARGET + primitives::tool_button::DIVIDER_WIDTH;
         let side = ((width - centre_width) / 2.0 - 12.0).max(0.0);
         let layout =
             |align| egui::Layout::left_to_right(egui::Align::Center).with_main_align(align);
         let left = egui::Rect::from_min_size(row.min, egui::vec2(side, row.height()));
-        let centre =
-            egui::Rect::from_center_size(row.center(), egui::vec2(centre_width, row.height()));
+        let centre = egui::Rect::from_center_size(
+            row.center(),
+            egui::vec2(centre_width, theme::TOOL_TARGET),
+        );
         let right = egui::Rect::from_min_max(egui::pos2(row.right() - side, row.top()), row.max);
         ui.scope_builder(
             egui::UiBuilder::new()
@@ -499,8 +515,58 @@ impl App {
         ui.scope_builder(
             egui::UiBuilder::new()
                 .max_rect(centre)
-                .layout(layout(egui::Align::Center)),
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
             |ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                let mixer_full = self.mixer_ui.open && self.panel.full && !self.panel.detached;
+                let arr_active = !self.piano_roll_open && !mixer_full;
+                let edit_active = self.piano_roll_open && !mixer_full;
+
+                let arr_name = self.keymap.tooltip(ui.ctx(), Command::ShowArrangement);
+                if primitives::tool_button::tool_button(
+                    ui,
+                    primitives::icons::Icon::Lanes,
+                    &arr_name,
+                    self.command_available(Command::ShowArrangement, false),
+                    arr_active,
+                    self.keyboard_mode,
+                )
+                .clicked()
+                    && (self.piano_roll_open || self.mixer_ui.open)
+                {
+                    let cmd = if self.piano_roll_open {
+                        Command::ShowArrangement
+                    } else {
+                        Command::ShowMixer
+                    };
+                    if self.enabled(cmd) {
+                        selected = Some(cmd);
+                    }
+                }
+
+                let edit_name = self.keymap.tooltip(ui.ctx(), Command::ShowEditor);
+                if primitives::tool_button::tool_button(
+                    ui,
+                    primitives::icons::Icon::Keys,
+                    &edit_name,
+                    self.command_available(Command::ShowEditor, false),
+                    edit_active,
+                    self.keyboard_mode,
+                )
+                .clicked()
+                    && (!self.piano_roll_open || self.mixer_ui.open)
+                {
+                    let cmd = if !self.piano_roll_open || mixer_full {
+                        Command::ShowEditor
+                    } else {
+                        Command::ShowMixer
+                    };
+                    if self.enabled(cmd) {
+                        selected = Some(cmd);
+                    }
+                }
+
+                primitives::tool_button::divider(ui);
                 let command = Command::ShowMixer;
                 let name = self.keymap.tooltip(ui.ctx(), command);
                 if primitives::tool_button::tool_button(

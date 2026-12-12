@@ -37,3 +37,22 @@
 ## Open verification
 
 Manual acceptance in the interactive app and green CI on the task revision remain pending.
+
+## 2026-12-12 — Sober tactile grips and body-hover revision
+
+- Replaced the faint primary-only white line with sober tactile inset end-cap grips: subtle
+  `theme::shade(45)` edge zone, slim `CAP_LIGHT` (85%) vertical tick, and faint `theme::shade(75)`
+  inner edge shadow on all selected notes and any hovered note (`>= HANDLE_MIN_NOTE`, 9 pt), with a
+  soft `ACCENT` (28%) edge wash and crisp `2 pt` `ACCENT` tick on edge hover or active resize.
+- Added `NoteStyle::hovered` and tracked `hover_note` across both `NoteDrag::Move` and
+  `NoteDrag::Resize` so hovering an unselected note's body reveals its resting grips alongside the
+  open-hand cursor.
+- Updated the approved proposal mockup (`docs/UI/proposals/T55-drag-handles-and-cursors.png`),
+  component doc (`docs/UI/components/note.md`), and task specification.
+- Automated tests passed (`cargo test --locked`: 442 passed, 42 ignored across 17 suites), including
+  `hovering_an_unselected_note_body_shows_resting_grips` and the full ignored widget ID sweep
+  `gallery::tests::state_changes_keep_widget_ids_in_every_gallery_case` (80.17s).
+- Formatting (`cargo fmt --all --check`), Clippy (`cargo clippy --all-targets --locked -- -D warnings`),
+  and debug build (`cargo build --locked`) passed.
+- On 2026-12-12 the user verified the updated interactive build manually and approved closing T55.
+  Green macOS CI on the task revision is pending below.

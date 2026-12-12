@@ -51,6 +51,7 @@ pub struct PianoRoll {
     gesture: Option<Gesture>,
     edit_tool: crate::edit_tools::EditTool,
     tool_stroke: Option<crate::edit_tools::Stroke<ClipId, EventId>>,
+    draw_duration: Option<u64>,
     curve_stroke: Option<tool_gestures::CurveStroke>,
     pub(crate) waveform: crate::edit_tools::Waveform,
     pending: Option<(ClipId, Vec<EventChange>)>,
@@ -124,6 +125,7 @@ impl Default for PianoRoll {
             gesture: None,
             edit_tool: Default::default(),
             tool_stroke: None,
+            draw_duration: None,
             curve_stroke: None,
             waveform: Default::default(),
             pending: None,
@@ -509,7 +511,11 @@ impl PianoRoll {
                         self.close_take();
                     }
                 }
+                let previous_snap = self.snap;
                 timeline::snap_control(ui, &mut self.snap);
+                if self.snap != previous_snap {
+                    self.draw_duration = None;
+                }
                 if transport::tool_button(
                     ui,
                     Icon::FollowPlayhead,
@@ -1033,6 +1039,8 @@ impl PianoRoll {
                             active: event.active,
                             primary: false,
                             preview: false,
+                            ghost: false,
+                            hovered: false,
                             edge: None,
                         },
                     );
@@ -1140,7 +1148,7 @@ impl PianoRoll {
         };
         let visible = grid.grid.intersect(ui.clip_rect());
         let drag_at = |pos| hit(pos).map(|(event, area)| (event, NoteDrag::at(area, visible, pos)));
-        let hover_edge = if lane.enabled
+        let (hover_note, hover_edge) = if lane.enabled
             && self.edit_tool == crate::edit_tools::EditTool::Pointer
             && self.gesture.is_none()
             && let Some((note, mode)) = pointer.hover_pos().and_then(drag_at)
@@ -1148,15 +1156,15 @@ impl PianoRoll {
             match mode {
                 NoteDrag::Move => {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
-                    None
+                    (Some((note.id, note.tick)), None)
                 }
                 NoteDrag::Resize(edge) => {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
-                    Some((note.id, note.tick, edge))
+                    (Some((note.id, note.tick)), Some((note.id, note.tick, edge)))
                 }
             }
         } else {
-            None
+            (None, None)
         };
         let primary = self.selected.first().copied();
         let mut note_focus = ui.new_child(
@@ -1178,6 +1186,8 @@ impl PianoRoll {
                     active: event.active,
                     primary: selected && primary == Some(event.id),
                     preview: false,
+                    ghost: false,
+                    hovered: hover_note == Some((event.id, event.tick)),
                     edge: hover_edge.and_then(|(id, tick, edge)| {
                         (event.id == id && event.tick == tick).then_some(edge)
                     }),
@@ -1247,6 +1257,17 @@ impl PianoRoll {
                     velocity: 96,
                 });
             }
+        }
+        if lane.enabled
+            && self.edit_tool == crate::edit_tools::EditTool::Draw
+            && cursor.is_none()
+            && let Some(pos) = self
+                .tool_stroke
+                .as_ref()
+                .map(|stroke| stroke.start)
+                .or_else(|| pointer.hover_pos().filter(|pos| visible.contains(*pos)))
+        {
+            cursor = Some(grid.key(pos.y));
         }
         grid.paint_keybed(ui, cursor);
         if self.edit_tool != crate::edit_tools::EditTool::Pointer {
@@ -1405,6 +1426,25 @@ impl PianoRoll {
                     self.preview_notes(ui, grid, &notes, &changes, clip.end, active_edge);
                     if pointer.drag_stopped() {
                         self.gesture = None;
+                        if matches!(mode, NoteDrag::Resize(_))
+                            && let Some(duration) =
+                                changes.iter().find_map(|change| match *change {
+                                    EventChange::Replace(event_id, event)
+                                        if event_id == anchor.id =>
+                                    {
+                                        match event.message {
+                                            Message::Note { end, .. } => {
+                                                Some(end.saturating_sub(event.tick))
+                                            }
+                                            _ => None,
+                                        }
+                                    }
+                                    _ => None,
+                                })
+                            && duration > 0
+                        {
+                            self.draw_duration = Some(duration);
+                        }
                         return self.edit(
                             view,
                             lane,
@@ -1458,6 +1498,8 @@ impl PianoRoll {
                             active: true,
                             primary: false,
                             preview: true,
+                            ghost: false,
+                            hovered: false,
                             edge: active_edge.and_then(|(id, tick, edge)| {
                                 (copy.id == id && copy.tick == tick).then_some(edge)
                             }),

@@ -72,7 +72,7 @@ pub fn at_right(
     state: PanelState,
     keyboard: bool,
 ) -> Option<PanelControl> {
-    place_right(ui, row, state, keyboard, true)
+    place_right(ui, row, state, keyboard, true, "clef-panel-controls")
 }
 
 pub fn editor_right(
@@ -81,7 +81,14 @@ pub fn editor_right(
     state: PanelState,
     keyboard: bool,
 ) -> Option<PanelControl> {
-    place_right(ui, row, state, keyboard, false)
+    place_right(
+        ui,
+        row,
+        state,
+        keyboard,
+        false,
+        "clef-editor-panel-controls",
+    )
 }
 
 fn place_right(
@@ -90,15 +97,15 @@ fn place_right(
     state: PanelState,
     keyboard: bool,
     height_control: bool,
+    scope_id: &str,
 ) -> Option<PanelControl> {
     use eframe::egui::{Align, Layout, Rect, UiBuilder, pos2};
     let width = if height_control { WIDTH } else { EDITOR_WIDTH };
     let rect = Rect::from_min_max(pos2(row.right() - width, row.top()), row.max);
-    // A global ID: the Editor and the Mixer draw these at the same place after different
-    // widgets, and automatic IDs would change when one replaces the other.
+    // Global IDs keep panel controls stable across layout/branch transitions.
     ui.scope_builder(
         UiBuilder::new()
-            .id(eframe::egui::Id::new("clef-panel-controls"))
+            .id(eframe::egui::Id::new(scope_id))
             .max_rect(rect)
             .layout(Layout::right_to_left(Align::Center)),
         |ui| {

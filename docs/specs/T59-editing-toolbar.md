@@ -149,3 +149,49 @@ mute, solo and bus routing behavior.
   replacement, undo and redo, and save and reopen.
 - Cover gesture and persistence behavior with focused tests. Review gallery states at 1024 and
   760 points, then perform GUI and listening checks and require green CI for closeout.
+
+## Revision — Unified footer view switcher & Draw workflow (2026-12-12)
+
+Approved and implemented 2026-12-12; manual acceptance and CI pending. See the
+[revision mockup](../UI/proposals/T59-footer-and-draw-revision.png).
+
+### Decisions recorded on 2026-12-12
+
+- **Unified global view switcher in the footer (`status_row`):** Remove the `Arrangement`
+  (`Icon::Lanes`) and `Edit` (`Icon::Keys`) buttons from `tool_row`, leaving `tool_row` strictly
+  for track search/create, the six editing tools (`Pointer`, `Draw`, `Spray`, `Eraser`, `Glue`,
+  `Automation Curve`), and arrangement fit toggles. Group all three global view controls in the
+  center of the footer (`status_row`) using redesigned, minimal linear 1.5-pt glyphs:
+  `[Arrangement] [Edit] | [Mixer]` (`Icon::Lanes` as 3 staggered horizontal timeline bars,
+  `Icon::Keys` as a minimal rounded frame with 2 black-key ticks and 1 lower divider, a `1 × 12`
+  `DIVIDER`, and `Icon::Faders` as 3 vertical rails cleanly broken around refined horizontal caps;
+  tooltips with live shortcuts and accessible names). `Arrangement` and `Edit` remain mutually
+  exclusive primary timeline views, while `Mixer` toggles the docked/detached lower Mixer panel
+  independently (selecting `Arrangement` or `Edit` while the Mixer is full-height brings the
+  timeline view back into view).
+- **Draw mode pencil cursor:** When `EditTool::Draw` is active over the Piano Roll note grid or
+  Arrangement track lanes, hide the OS pointer (`CursorIcon::None`) and paint Clef's vector
+  `Icon::Pencil` with a dark `BACKGROUND` halo on the overlay layer, anchored so the pencil tip
+  sits at the exact pointer coordinate (matching `docs/UI/foundations.md` § Pointer).
+- **Sticky note duration in Piano Roll Draw:** Initial Draw length matches the active Piano Roll
+  `Snap` grid step (falling back to `1/16` = `QUARTER / 4` when `Snap::Off` before any note is
+  drawn). Drawing a note (click or click-drag) or resizing a note (in Pointer mode) updates the
+  remembered Draw duration to that committed note's duration so subsequent notes inherit it.
+  Changing the Piano Roll `Snap` selector resets the remembered duration back to the new Snap grid
+  step. `Escape` cancels an in-progress stroke without modifying the remembered duration.
+- **Ghost note preview in Piano Roll Draw:** When `EditTool::Draw` is active and hovering inside
+  the visible note grid with no active stroke, render a non-interactive ghost note (`ghost` state
+  from `docs/UI/components/note.md`: ~30% track-colour fill with a subtle track-colour outline) at
+  the exact pitch and start tick (using the same start-tick computation as click insertion,
+  respecting `Option`/`Alt` snap bypass) with the current Draw duration, and highlight the hovered
+  key on the piano keybed.
+
+### Additional acceptance criteria for 2026-12-12 revision
+
+- Verify `tool_row` no longer shows `Arrangement` or `Edit` buttons and centers `[Arrangement] [Edit] | [Mixer]`
+  in `status_row` without overlapping diagnostics or status messages at 1024 and 760 points.
+- Verify `EditTool::Draw` shows the haloed pencil cursor with tip alignment over both the Piano Roll
+  note grid and Arrangement lanes.
+- Verify Piano Roll Draw shows the keybed pitch highlight and ghost note matching the snap position
+  (and `Option` bypass) and current sticky duration; confirm sticky duration updates on Draw and
+  Pointer resize, resets on Snap change, and ignores cancelled (`Escape`) strokes.

@@ -407,7 +407,7 @@ impl ArrangementUi {
         );
         if self.edit_tool != crate::edit_tools::EditTool::Pointer {
             if enabled && response.hovered() {
-                ui.ctx().set_cursor_icon(self.edit_tool.cursor());
+                self.edit_tool.apply_cursor(ui, response.hover_pos());
             }
             return None;
         }

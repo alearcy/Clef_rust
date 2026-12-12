@@ -2,7 +2,7 @@ use crate::{Command, primitives::icons::Icon};
 use eframe::egui::{self, Pos2, Rect};
 use std::collections::BTreeSet;
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum EditTool {
     #[default]
     Pointer,
@@ -27,6 +27,16 @@ impl EditTool {
             Self::Pointer => egui::CursorIcon::Default,
             Self::Draw | Self::Spray | Self::Curve => egui::CursorIcon::Crosshair,
             Self::Eraser | Self::Glue => egui::CursorIcon::PointingHand,
+        }
+    }
+
+    pub(crate) fn apply_cursor(self, ui: &egui::Ui, pos: Option<Pos2>) {
+        if self == Self::Draw
+            && let Some(pos) = pos
+        {
+            crate::primitives::icons::paint_pencil_cursor(ui, pos);
+        } else {
+            ui.ctx().set_cursor_icon(self.cursor());
         }
     }
 }

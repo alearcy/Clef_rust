@@ -53,6 +53,9 @@ impl ArrangementUi {
         }
         let lane = lanes.iter().find(|lane| lane.track == stroke.owner)?;
         let pos = pos.unwrap_or(stroke.last);
+        if !released {
+            self.edit_tool.apply_cursor(ui, Some(pos));
+        }
         let start = stroke.start;
         let tick_at = |x: f32| {
             stroke

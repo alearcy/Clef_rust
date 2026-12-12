@@ -17,10 +17,13 @@ snapshot: snapshots/window.png
 
 ## Clef T59 editing workspace
 
-The [shared toolbar](tool-row.md) switches the sequencer grid between Arrangement and Edit.
+The unified footer view switcher (`[Arrangement] [Edit] | [Mixer]` centered in the status row)
+switches the primary timeline between Arrangement and Edit while keeping the [shared toolbar](tool-row.md)
+under the transport dedicated strictly to track search/create and the six editing tools.
 Edit replaces the region grid and keeps the sequencer's track headers and rulers visible.
-The mixer retains its docked panel and window controls. See the
-[Edit gallery](../snapshots/egui/t59-edit-1024.png).
+Mixer toggles the docked (or detached) lower panel independently and can coexist beneath either
+Arrangement or Edit; selecting Arrangement or Edit while Mixer is full-height restores split view.
+See the [Edit gallery](../snapshots/egui/t59-edit-1024.png).
 
 ## Anatomy, top to bottom
 1. macOS system menu bar (File, Edit, View, Window; settings in the app menu). On Windows a flat
